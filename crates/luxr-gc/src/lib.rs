@@ -2,6 +2,12 @@
 
 #![forbid(unsafe_code)]
 
+mod slot;
+mod table;
+
+pub use slot::{Generation, Location, SlotIndex};
+pub use table::{GcRef, HandleError, HandleTable, HeapId};
+
 /// スロット解放時に、次の割り当てで使う世代を返す。
 ///
 /// `None` の場合はスロットを永久に使用停止にする。
