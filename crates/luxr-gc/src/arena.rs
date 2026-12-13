@@ -15,6 +15,8 @@ pub(crate) struct Arena<T> {
     pages: Vec<Vec<Cell<T>>>,
     free_head: Option<Location>,
     occupied: usize,
+    #[cfg(test)]
+    pub(crate) fail_next_growth: bool,
 }
 
 impl<T> Arena<T> {
@@ -23,6 +25,8 @@ impl<T> Arena<T> {
             pages: Vec::new(),
             free_head: None,
             occupied: 0,
+            #[cfg(test)]
+            fail_next_growth: false,
         }
     }
 
@@ -67,6 +71,10 @@ impl<T> Arena<T> {
     }
 
     fn reserve_pages(&mut self, extra: usize) -> Result<Vec<Vec<Cell<T>>>, HandleError> {
+        #[cfg(test)]
+        if mem::take(&mut self.fail_next_growth) {
+            return Err(HandleError::AllocationFailed);
+        }
         // 全ページの確保が成功するまで、既存のページ表の拡張を保留する。
         let mut pages = Vec::new();
         pages
@@ -143,12 +151,44 @@ impl<T> Arena<T> {
     /// 元のセルを空きに戻す前に移動先を取り出し、本体と逆引きを一緒に移す。
     pub(crate) fn move_one(&mut self, old: Location) -> Location {
         let dest = self.pop_free();
+        self.move_to(old, dest);
+        dest
+    }
+
+    fn move_to(&mut self, old: Location, dest: Location) -> GcRef {
         let vacant = Cell::Vacant(self.free_head);
         let entry = mem::replace(self.cell_mut(old), vacant);
-        debug_assert!(matches!(entry, Cell::Occupied(..)));
+        let Cell::Occupied(h, _) = entry else {
+            unreachable!("only occupied cells can be moved")
+        };
         *self.cell_mut(dest) = entry;
         self.free_head = Some(old);
-        dest
+        h
+    }
+
+    /// 全移動先を空きリストから先に外し、元のセルを同じ回で再利用しない。
+    /// 呼び出し側で全型の移動先と、最大の型に必要な作業領域を予約しておく。
+    pub(crate) fn evacuate(
+        &mut self,
+        plan: &mut Vec<(Location, Location)>,
+        mut publish: impl FnMut(GcRef, Location),
+    ) {
+        plan.clear();
+        debug_assert!(plan.capacity() >= self.len());
+        let mut free = self.free_head;
+        for (old, _, _) in self.iter() {
+            let dest = free.expect("reserved a destination per object");
+            let Some(&Cell::Vacant(next)) = self.cell(dest) else {
+                unreachable!("free list must point to a vacant cell")
+            };
+            plan.push((old, dest));
+            free = next;
+        }
+        self.free_head = free;
+        for &(old, dest) in plan.iter() {
+            let h = self.move_to(old, dest);
+            publish(h, dest);
+        }
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (Location, GcRef, &T)> {

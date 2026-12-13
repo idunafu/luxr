@@ -22,6 +22,8 @@ trait ErasedArena: Any {
     fn reserved_bytes(&self) -> usize;
     fn external_bytes(&self) -> usize;
     fn check(&self, handles: &HandleTable, kind: usize) -> bool;
+    fn reserve_destinations(&mut self) -> Result<(), HandleError>;
+    fn evacuate_into(&mut self, plan: &mut Vec<(Location, Location)>, handles: &mut HandleTable);
 }
 
 impl<T: Trace> ErasedArena for Arena<T> {
@@ -45,6 +47,18 @@ impl<T: Trace> ErasedArena for Arena<T> {
             && self
                 .iter()
                 .all(|(loc, h, _)| matches!(handles.lookup(h), Ok((p, k)) if p == loc && usize::from(k) == kind))
+    }
+
+    fn reserve_destinations(&mut self) -> Result<(), HandleError> {
+        self.ensure_free(self.len())
+    }
+
+    fn evacuate_into(&mut self, plan: &mut Vec<(Location, Location)>, handles: &mut HandleTable) {
+        self.evacuate(plan, |h, dest| {
+            handles
+                .relocate::<T>(h, dest)
+                .expect("valid back-reference");
+        });
     }
 }
 
@@ -179,6 +193,23 @@ impl ObjectStore {
         Ok(dest)
     }
 
+    /// 全本体を移動前には空いていた別のセルに移し、移動した件数を返す。
+    /// 予約に失敗しても移動を開始せず、それまでに増設したページは再利用する。
+    pub fn relocate_all(&mut self) -> Result<usize, HandleError> {
+        let largest = self.arenas.iter().map(|a| a.len()).max().unwrap_or(0);
+        let mut plan = Vec::new();
+        plan.try_reserve_exact(largest)
+            .map_err(|_| HandleError::AllocationFailed)?;
+        for arena in &mut self.arenas {
+            arena.reserve_destinations()?;
+        }
+        // すべての型で予約が成功した。ここから先は利用側の Trace や Drop も呼ばない。
+        for arena in &mut self.arenas {
+            arena.evacuate_into(&mut plan, &mut self.handles);
+        }
+        Ok(self.len())
+    }
+
     /// 登録を解除してから本体の所有権を返す。
     pub fn remove<T: Trace>(&mut self, h: GcRef) -> Result<T, HandleError> {
         let (loc, kind) = self.handles.checked::<T>(h)?;
@@ -207,6 +238,32 @@ mod tests {
 
     impl<const ID: u8> Trace for Value<ID> {
         fn trace(&self, _: &mut dyn FnMut(GcRef)) {}
+    }
+
+    #[test]
+    fn later_reservation_failure_does_not_move_earlier_arenas() {
+        let mut store = ObjectStore::new().unwrap();
+        // どちらも移動先のために新しいページが必要。
+        let mut objects = Vec::new();
+        for _ in 0..33 {
+            let a = store.allocate(Value::<0>).unwrap();
+            let b = store.allocate(Value::<1>).unwrap();
+            objects.push((a, b, store.location::<Value<0>>(a).unwrap()));
+        }
+        let reserved = store.reserved_bytes();
+        let second = (store.arenas[1].as_mut() as &mut dyn Any)
+            .downcast_mut::<Arena<Value<1>>>()
+            .unwrap();
+        second.fail_next_growth = true;
+        assert_eq!(store.relocate_all(), Err(HandleError::AllocationFailed));
+        assert!(store.reserved_bytes() > reserved);
+        assert!(store.is_consistent());
+        for &(a, b, loc) in &objects {
+            assert_eq!(store.location::<Value<0>>(a), Ok(loc));
+            assert_eq!(store.location::<Value<1>>(b), Ok(loc));
+        }
+        assert_eq!(store.relocate_all(), Ok(objects.len() * 2));
+        assert!(store.is_consistent());
     }
 
     #[test]
