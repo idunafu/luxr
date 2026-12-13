@@ -1,4 +1,4 @@
-use crate::Span;
+use crate::{Span, TokenKind};
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +19,14 @@ impl Diagnostic {
     pub(crate) fn lexical(span: Span, message: impl Into<String>) -> Self {
         Self {
             kind: ErrorKind::Lexical,
+            span,
+            message: message.into(),
+        }
+    }
+
+    pub(crate) fn syntax(span: Span, message: impl Into<String>) -> Self {
+        Self {
+            kind: ErrorKind::Syntax,
             span,
             message: message.into(),
         }
@@ -69,3 +77,27 @@ impl fmt::Display for Diagnostic {
 }
 
 impl std::error::Error for Diagnostic {}
+
+impl TokenKind<'_> {
+    pub(crate) fn expected(&self) -> &'static str {
+        match self {
+            Self::Eof => "end of input",
+            Self::LParen => "'('",
+            Self::RParen => "')'",
+            Self::LBrace => "'{'",
+            Self::RBrace => "'}'",
+            Self::LBracket => "'['",
+            Self::RBracket => "']'",
+            Self::Assign => "'='",
+            Self::Comma => "','",
+            Self::Gt => "'>'",
+            Self::DoubleColon => "'::'",
+            Self::Then => "'then'",
+            Self::Do => "'do'",
+            Self::End => "'end'",
+            Self::Until => "'until'",
+            Self::In => "'in'",
+            _ => "token",
+        }
+    }
+}
