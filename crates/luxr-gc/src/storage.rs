@@ -24,7 +24,7 @@ trait ErasedArena: Any {
     fn reserved_bytes(&self) -> usize;
     fn external_bytes(&self) -> usize;
     fn check(&self, handles: &HandleTable, kind: usize) -> bool;
-    fn reserve_destinations(&mut self) -> Result<(), HandleError>;
+    fn reserve_destinations(&mut self, marked: Option<&[bool]>) -> Result<usize, HandleError>;
     fn evacuate_into(&mut self, plan: &mut Vec<(Location, Location)>, handles: &mut HandleTable);
 }
 
@@ -66,8 +66,16 @@ impl<T: Trace> ErasedArena for Arena<T> {
                 .all(|(loc, h, _)| matches!(handles.lookup(h), Ok((p, k)) if p == loc && usize::from(k) == kind))
     }
 
-    fn reserve_destinations(&mut self) -> Result<(), HandleError> {
-        self.ensure_free(self.len())
+    fn reserve_destinations(&mut self, marked: Option<&[bool]>) -> Result<usize, HandleError> {
+        let survivors = match marked {
+            Some(bits) => self
+                .iter()
+                .filter(|(_, h, _)| bits[h.index().get() as usize])
+                .count(),
+            None => self.len(),
+        };
+        self.reserve_moves(survivors)?;
+        Ok(survivors)
     }
 
     fn evacuate_into(&mut self, plan: &mut Vec<(Location, Location)>, handles: &mut HandleTable) {
@@ -164,6 +172,10 @@ impl ObjectStore {
         self.handles.lookup(h).map(|_| ())
     }
 
+    pub(crate) fn validate_roots(&self, roots: &[GcRef]) -> Result<(), HandleError> {
+        roots.iter().try_for_each(|&h| self.validate(h))
+    }
+
     /// 型をまたいで現在の登録を列挙する。ハンドルの列挙だけでは保護されない。
     pub fn handles(&self) -> impl Iterator<Item = GcRef> + '_ {
         (0..self.slot_count()).filter_map(|i| self.handles.occupied_at(i).map(|(h, _, _)| h))
@@ -240,14 +252,22 @@ impl ObjectStore {
     /// 全本体を移動前には空いていた別のセルに移し、移動した件数を返す。
     /// 予約に失敗しても移動を開始せず、それまでに増設したページは再利用する。
     pub fn relocate_all(&mut self) -> Result<usize, HandleError> {
-        let largest = self.arenas.iter().map(|a| a.len()).max().unwrap_or(0);
+        self.evacuate(None)
+    }
+
+    pub(crate) fn evacuate(&mut self, marked: Option<&[bool]>) -> Result<usize, HandleError> {
+        let mut largest = 0;
+        for arena in &mut self.arenas {
+            largest = largest.max(arena.reserve_destinations(marked)?);
+        }
         let mut plan = Vec::new();
         plan.try_reserve_exact(largest)
             .map_err(|_| HandleError::AllocationFailed)?;
-        for arena in &mut self.arenas {
-            arena.reserve_destinations()?;
+        // 作業領域と全移動先が確保できた場合に限り、未マークの本体を破棄する。
+        if let Some(bits) = marked {
+            self.sweep(bits);
         }
-        // すべての型で予約が成功した。ここから先は利用側の Trace や Drop も呼ばない。
+        // 移動中は利用側の Trace や Drop を呼ばない。
         for arena in &mut self.arenas {
             arena.evacuate_into(&mut plan, &mut self.handles);
         }
@@ -271,6 +291,17 @@ impl ObjectStore {
                 .iter()
                 .enumerate()
                 .all(|(i, a)| a.check(&self.handles, i))
+    }
+
+    /// 物理的な対応に加えて、全本体の強参照先が有効な世代か走査する。
+    pub fn is_graph_consistent(&self) -> bool {
+        self.is_consistent()
+            && self.handles().all(|h| {
+                let mut valid = true;
+                self.trace(h, &mut |edge| valid &= self.validate(edge).is_ok())
+                    .is_ok()
+                    && valid
+            })
     }
 }
 
@@ -331,6 +362,70 @@ mod tests {
         }
         assert_eq!(store.relocate_all(), Ok(objects.len() * 2));
         assert!(store.is_consistent());
+    }
+
+    #[test]
+    fn stress_reserves_before_sweeping_and_only_for_survivors() {
+        use crate::{Collector, StressMoving};
+
+        let mut store = ObjectStore::new().unwrap();
+        let mut collector = StressMoving::default();
+        let handles: Vec<_> = (0..64)
+            .map(|_| store.allocate(Value::<0>).unwrap())
+            .collect();
+        let before: Vec<_> = handles
+            .iter()
+            .map(|&h| store.location::<Value<0>>(h).unwrap())
+            .collect();
+        let bytes = store.reserved_bytes();
+        let arena = (store.arenas[0].as_mut() as &mut dyn Any)
+            .downcast_mut::<Arena<Value<0>>>()
+            .unwrap();
+        arena.fail_next_growth = true;
+        // 33 件生存なら 31 セルしか空かない。増設に失敗しても死んだ本体を含めて維持する。
+        assert_eq!(
+            collector.collect(&mut store, &handles[..33]),
+            Err(HandleError::AllocationFailed)
+        );
+        assert_eq!(collector.collections(), 0);
+        assert_eq!(store.reserved_bytes(), bytes);
+        assert!(store.is_graph_consistent());
+        for (&h, loc) in handles.iter().zip(&before) {
+            assert_eq!(store.location::<Value<0>>(h), Ok(*loc));
+        }
+
+        // 32 件ならスイープで空くセルだけで足りる。
+        collector.collect(&mut store, &handles[..32]).unwrap();
+        assert_eq!(store.reserved_bytes(), bytes);
+        assert_eq!(collector.last_moved(), 32);
+        assert_eq!(collector.last_reclaimed(), 32);
+        for &h in &handles[..32] {
+            assert!(!before[..32].contains(&store.location::<Value<0>>(h).unwrap()));
+        }
+        assert!(
+            handles[32..]
+                .iter()
+                .all(|&h| store.validate(h) == Err(HandleError::Stale))
+        );
+        assert!(store.is_graph_consistent());
+    }
+
+    #[test]
+    fn graph_check_detects_a_stale_edge_even_after_slot_reuse() {
+        struct Edge(GcRef);
+        impl Trace for Edge {
+            fn trace(&self, visit: &mut dyn FnMut(GcRef)) {
+                visit(self.0);
+            }
+        }
+        let mut store = ObjectStore::new().unwrap();
+        let child = store.allocate(Value::<0>).unwrap();
+        store.allocate(Edge(child)).unwrap();
+        assert!(store.is_graph_consistent());
+        store.remove::<Value<0>>(child).unwrap();
+        store.allocate(Value::<0>).unwrap();
+        assert!(store.is_consistent());
+        assert!(!store.is_graph_consistent());
     }
 
     #[test]

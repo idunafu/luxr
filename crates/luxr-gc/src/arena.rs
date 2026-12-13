@@ -5,6 +5,43 @@ use std::mem;
 
 const PAGE_LEN: usize = 64;
 
+fn page_capacity(occupied: usize, free: usize) -> Result<usize, HandleError> {
+    let end = occupied
+        .checked_add(free)
+        .and_then(|n| n.checked_next_multiple_of(PAGE_LEN))
+        .ok_or(HandleError::SlotsExhausted)?;
+    if end != 0 {
+        u32::try_from(end - 1).map_err(|_| HandleError::SlotsExhausted)?;
+    }
+    Ok(end)
+}
+
+fn vacancies_before_sweep(occupied: usize, survivors: usize) -> usize {
+    // スイープで空くセルも移動先として使える。生存本体の元のセルは数えない。
+    survivors.saturating_sub(occupied - survivors)
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn evacuation_capacity_covers_disjoint_survivors() {
+    let occupied = kani::any::<u32>() as usize;
+    let survivors = kani::any::<u32>() as usize;
+    kani::assume(survivors <= occupied);
+    let free = vacancies_before_sweep(occupied, survivors);
+    // スイープ直前に全本体、直後に全生存本体の移動元と移動先が必要。
+    let required = occupied.max(2 * survivors);
+    match page_capacity(occupied, free) {
+        Ok(capacity) => {
+            assert!(capacity >= required && capacity - required < PAGE_LEN);
+            assert_eq!(capacity % PAGE_LEN, 0);
+            assert!(capacity <= u32::MAX as usize + 1);
+        }
+        Err(_) => {
+            assert!(required > u32::MAX as usize + 1);
+        }
+    }
+}
+
 enum Cell<T> {
     Vacant(Option<Location>),
     Occupied(GcRef, T),
@@ -45,12 +82,7 @@ impl<T> Arena<T> {
         if count <= start - self.occupied {
             return Ok(());
         }
-        let end = self
-            .occupied
-            .checked_add(count)
-            .and_then(|n| n.checked_next_multiple_of(PAGE_LEN))
-            .ok_or(HandleError::SlotsExhausted)?;
-        u32::try_from(end - 1).map_err(|_| HandleError::SlotsExhausted)?;
+        let end = page_capacity(self.occupied, count)?;
 
         let mut pages = self.reserve_pages((end - start) / PAGE_LEN)?;
         let mut i = start;
@@ -94,6 +126,10 @@ impl<T> Arena<T> {
 
     pub(crate) fn next_free(&self) -> Option<Location> {
         self.free_head
+    }
+
+    pub(crate) fn reserve_moves(&mut self, survivors: usize) -> Result<(), HandleError> {
+        self.ensure_free(vacancies_before_sweep(self.len(), survivors))
     }
 
     fn cell(&self, loc: Location) -> Option<&Cell<T>> {

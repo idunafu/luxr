@@ -13,7 +13,7 @@ mod table;
 
 pub use heap::{Collector, GlobalHeap, Mutator, NoGc, Scope};
 pub use mark_sweep::MarkSweep;
-pub use moving::Moving;
+pub use moving::{Moving, StressMoving};
 pub use roots::{Persistent, Root};
 pub use slot::{Generation, Location, SlotIndex};
 pub use storage::{ObjectStore, Trace};

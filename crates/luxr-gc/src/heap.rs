@@ -10,7 +10,7 @@ pub trait Collector {
         false
     }
 
-    /// 登録済みのルートと、そこから強参照で到達できる対象をすべて維持する。
+    /// 無効なルートは変更前に拒否する。ルートと、そこから強参照で到達できる対象を維持する。
     fn collect(&mut self, store: &mut ObjectStore, roots: &[GcRef]) -> Result<(), HandleError>;
 
     /// 参照列は重複を含む。失敗時は本体を変更せず、記録も残さないこと。
@@ -29,8 +29,8 @@ pub trait Collector {
 pub struct NoGc;
 
 impl Collector for NoGc {
-    fn collect(&mut self, _: &mut ObjectStore, _: &[GcRef]) -> Result<(), HandleError> {
-        Ok(())
+    fn collect(&mut self, store: &mut ObjectStore, roots: &[GcRef]) -> Result<(), HandleError> {
+        store.validate_roots(roots)
     }
 }
 
@@ -152,9 +152,7 @@ impl<'s, C: Collector> Scope<'s, C> {
 
     /// VM の実行スタック等のスナップショットをスコープの終わりまで保護する。
     pub fn add_roots(&mut self, handles: &[GcRef]) -> Result<(), HandleError> {
-        for &h in handles {
-            self.heap.store.validate(h)?;
-        }
+        self.heap.store.validate_roots(handles)?;
         self.roots
             .try_reserve(handles.len())
             .map_err(|_| HandleError::AllocationFailed)?;
@@ -232,10 +230,7 @@ impl<'s, C: Collector> Scope<'s, C> {
         roots.extend_from_slice(self.roots);
         self.heap.persistent.append_live(&mut roots)?;
         self.heap.collector.collect(&mut self.heap.store, &roots)?;
-        for h in roots {
-            self.heap.store.validate(h)?;
-        }
-        Ok(())
+        self.heap.store.validate_roots(&roots)
     }
 }
 
