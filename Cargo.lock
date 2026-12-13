@@ -23,6 +23,14 @@ name = "luxr-numeral"
 version = "0.1.0"
 
 [[package]]
+name = "luxr-parser"
+version = "0.1.0"
+dependencies = [
+ "luxr-ast",
+ "luxr-numeral",
+]
+
+[[package]]
 name = "luxr-runtime"
 version = "0.1.0"
 dependencies = [

@@ -5,6 +5,7 @@ members = [
     "crates/luxr-gc",
     "crates/luxr-host",
     "crates/luxr-numeral",
+    "crates/luxr-parser",
     "crates/luxr-runtime",
     "crates/luxr-vm",
 ]
