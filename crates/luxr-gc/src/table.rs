@@ -145,6 +145,27 @@ impl HandleTable {
         self.kinds.get(kind) == Some(&TypeId::of::<T>())
     }
 
+    pub(crate) fn slot_count(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub(crate) fn occupied_at(&self, index: usize) -> Option<(GcRef, Location, u16)> {
+        let Slot::Occupied {
+            generation,
+            location,
+            kind,
+        } = self.slots[index]
+        else {
+            return None;
+        };
+        let h = GcRef {
+            heap: self.heap,
+            index: SlotIndex(index as u32),
+            generation,
+        };
+        Some((h, location, kind))
+    }
+
     pub(crate) fn is_consistent(&self, kinds: usize) -> bool {
         if self.kinds.len() != kinds {
             return false;

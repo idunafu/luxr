@@ -203,6 +203,8 @@ impl<'s, C: Collector> Scope<'s, C> {
             .map_err(|_| HandleError::AllocationFailed)?;
         if self.heap.collector.should_collect(self.heap.len()) {
             self.collect_with(children)?;
+            // 回収中の Drop が未登録の本体と共有するデータを変更した可能性がある。
+            visit_edges(&value, |h| self.heap.store.validate(h))?;
         }
         let h = self.heap.store.allocate(value)?;
         self.roots.push(h);
@@ -237,20 +239,28 @@ impl<'s, C: Collector> Scope<'s, C> {
     }
 }
 
-fn edges<T: Trace>(store: &ObjectStore, value: &T) -> Result<Vec<GcRef>, HandleError> {
-    let mut result = Ok(Vec::new());
+fn visit_edges<T: Trace>(
+    value: &T,
+    mut visit: impl FnMut(GcRef) -> Result<(), HandleError>,
+) -> Result<(), HandleError> {
+    let mut result = Ok(());
     value.trace(&mut |h| {
-        if let Ok(edges) = &mut result {
-            if let Err(err) = store.validate(h).and_then(|_| {
-                edges
-                    .try_reserve(1)
-                    .map_err(|_| HandleError::AllocationFailed)
-            }) {
-                result = Err(err);
-            } else {
-                edges.push(h);
-            }
+        if result.is_ok() {
+            result = visit(h);
         }
     });
     result
+}
+
+fn edges<T: Trace>(store: &ObjectStore, value: &T) -> Result<Vec<GcRef>, HandleError> {
+    let mut edges = Vec::new();
+    visit_edges(value, |h| {
+        store.validate(h)?;
+        edges
+            .try_reserve(1)
+            .map_err(|_| HandleError::AllocationFailed)?;
+        edges.push(h);
+        Ok(())
+    })?;
+    Ok(edges)
 }

@@ -4,6 +4,7 @@
 
 mod arena;
 mod heap;
+mod mark_sweep;
 mod moving;
 mod roots;
 mod slot;
@@ -11,6 +12,7 @@ mod storage;
 mod table;
 
 pub use heap::{Collector, GlobalHeap, Mutator, NoGc, Scope};
+pub use mark_sweep::MarkSweep;
 pub use moving::Moving;
 pub use roots::{Persistent, Root};
 pub use slot::{Generation, Location, SlotIndex};

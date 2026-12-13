@@ -19,6 +19,8 @@ pub trait Trace: 'static {
 
 trait ErasedArena: Any {
     fn len(&self) -> usize;
+    fn body(&self, loc: Location, h: GcRef) -> Result<&dyn Trace, HandleError>;
+    fn reclaim(&mut self, loc: Location, h: GcRef, handles: &mut HandleTable);
     fn reserved_bytes(&self) -> usize;
     fn external_bytes(&self) -> usize;
     fn check(&self, handles: &HandleTable, kind: usize) -> bool;
@@ -29,6 +31,21 @@ trait ErasedArena: Any {
 impl<T: Trace> ErasedArena for Arena<T> {
     fn len(&self) -> usize {
         self.len()
+    }
+
+    fn body(&self, loc: Location, h: GcRef) -> Result<&dyn Trace, HandleError> {
+        match self.get(loc) {
+            Some((back, value)) if back == h => Ok(value),
+            _ => Err(HandleError::Stale),
+        }
+    }
+
+    fn reclaim(&mut self, loc: Location, h: GcRef, handles: &mut HandleTable) {
+        // Drop が利用側に制御を渡す前に、表とセルを両方とも解放する。
+        handles.free::<T>(h).expect("occupied slot");
+        let (back, body) = self.remove(loc);
+        debug_assert_eq!(back, h);
+        drop(body);
     }
 
     fn reserved_bytes(&self) -> usize {
@@ -147,6 +164,33 @@ impl ObjectStore {
         self.handles.lookup(h).map(|_| ())
     }
 
+    /// 型をまたいで現在の登録を列挙する。ハンドルの列挙だけでは保護されない。
+    pub fn handles(&self) -> impl Iterator<Item = GcRef> + '_ {
+        (0..self.slot_count()).filter_map(|i| self.handles.occupied_at(i).map(|(h, _, _)| h))
+    }
+
+    /// コレクタから型を知らずに本体の強参照を列挙する。
+    pub fn trace(&self, h: GcRef, visit: &mut dyn FnMut(GcRef)) -> Result<(), HandleError> {
+        let (loc, kind) = self.handles.lookup(h)?;
+        self.arenas[usize::from(kind)].body(loc, h)?.trace(visit);
+        Ok(())
+    }
+
+    pub(crate) fn slot_count(&self) -> usize {
+        self.handles.slot_count()
+    }
+
+    pub(crate) fn sweep(&mut self, marked: &[bool]) -> usize {
+        assert_eq!(marked.len(), self.slot_count());
+        let before = self.len();
+        Sweep {
+            store: self,
+            slots: marked.iter().enumerate(),
+        }
+        .finish();
+        before - self.len()
+    }
+
     // バリア通知が成功した直後にだけ呼ぶ。
     pub(crate) fn replace<T: Trace>(&mut self, h: GcRef, value: T) -> Result<T, HandleError> {
         let (loc, kind) = self.handles.checked::<T>(h)?;
@@ -227,6 +271,29 @@ impl ObjectStore {
                 .iter()
                 .enumerate()
                 .all(|(i, a)| a.check(&self.handles, i))
+    }
+}
+
+// 一つの Drop が panic して巻き戻される場合も、残りの死んだ本体を残さない。
+// 参照先だけを解放した状態で次の Mutator が動き出すのを防ぐ。
+struct Sweep<'a> {
+    store: &'a mut ObjectStore,
+    slots: std::iter::Enumerate<std::slice::Iter<'a, bool>>,
+}
+
+impl Sweep<'_> {
+    fn finish(&mut self) {
+        for (i, &marked) in &mut self.slots {
+            if !marked && let Some((h, loc, kind)) = self.store.handles.occupied_at(i) {
+                self.store.arenas[usize::from(kind)].reclaim(loc, h, &mut self.store.handles);
+            }
+        }
+    }
+}
+
+impl Drop for Sweep<'_> {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 
