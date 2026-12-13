@@ -16,6 +16,12 @@ cargo test --workspace --locked
 
 通常の Cargo ワークスペースは [`luxr-gc`](../crates/luxr-gc/Cargo.toml) だけで始める。現段階では `unsafe` を禁止し、外部クレートに依存しない。
 
+強制移動の挙動を確認するには次の統合試験を実行する。[`stress`](../crates/luxr-gc/tests/stress.rs) は模擬 VM と外部バッファ、[`properties`](../crates/luxr-gc/tests/properties.rs) は固定シードで生成したグラフの操作列を扱う。どちらも通常のワークスペーステストに含まれる。
+
+```sh
+cargo test --locked -p luxr-gc --test stress --test properties
+```
+
 ## 追加の検証
 
 ### GitHub Actions のワークフローを検査する
@@ -54,6 +60,7 @@ cargo test --locked -p luxr-gc --test lean -- --ignored
 (cd verification/lean && lake env lean --stdin <<'LEAN'
 import Luxr
 #print axioms Luxr.Table.no_resurrection
+#print axioms Luxr.Heap.stress_exact
 LEAN
 )
 ```
@@ -68,7 +75,7 @@ cargo +nightly-2026-12-10 miri setup
 cargo +nightly-2026-12-10 miri test --locked -p luxr-gc
 ```
 
-### Kani でハンドル表を検査する
+### Kani でハンドル表と移動先の容量計算を検査する
 
 [Kani 0.68.0](https://model-checking.github.io/kani/install-guide.html) の初回セットアップで、専用の nightly-2026-08-21 と検証器を導入する。`cargo kani` が見つからない場合は `$HOME/.cargo/bin` が `PATH` に入っていることを確認する。
 
@@ -78,7 +85,7 @@ cargo kani setup
 cargo kani -p luxr-gc --output-format terse
 ```
 
-[`next_generation` の検査](../crates/luxr-gc/src/lib.rs)に加え、[表の検査](../crates/luxr-gc/src/table/proofs.rs)でヒープ ID の枯渇、解放と再発行、別の型で再利用したスロットの移動、誤ったハンドルでの更新を調べる。5 件すべての成功を確認する。Kani はアトミック操作を逐次実行として扱う。未対応の処理に到達した経路やループ展開の不足は検査失敗になる。
+[`next_generation` の検査](../crates/luxr-gc/src/lib.rs)に加え、[表の検査](../crates/luxr-gc/src/table/proofs.rs)でヒープ ID の枯渇、解放と再発行、別の型で再利用したスロットの移動、誤ったハンドルでの更新を調べる。[アリーナの検査](../crates/luxr-gc/src/arena.rs)ではスイープで空くセルを考慮した移動先の必要容量を確認する。6 件すべての成功を確認する。Kani はアトミック操作を逐次実行として扱う。未対応の処理に到達した経路やループ展開の不足は検査失敗になる。
 
 ### Aeneas で Rust から変換した関数と仕様を照合する
 
