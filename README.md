@@ -2,7 +2,20 @@
 
 Rust で実装する Lua 5.5 インタプリタ。Rust への組み込みと CLI での利用を目指し、同じプログラムと VM を使って Mark-and-Sweep と LXR の挙動を比較する。
 
-現在は設計段階。最初に Lua から独立した `luxr-gc` を試作し、ルートの寿命とオブジェクトの移動を検証する。
+現在は GC 単体の試作段階。Phase 1 では [世代付きハンドル表](crates/luxr-gc/src/table.rs)を実装し、発行・解決・解放・格納位置の更新を検証した。[Lean 4 の表モデル](docs/verification.md)では、解放後に任意の有限操作列を実行しても古いハンドルが再び有効にならないことを証明した。オブジェクト本体の格納、回収、Lua を実行する VM と CLI は未実装。
+
+## 開発を始める
+
+rustup のある環境でリポジトリのルートから実行する。[rust-toolchain.toml](rust-toolchain.toml) で Rust 1.100.1 を指定している。
+
+```sh
+rustup toolchain install --no-self-update
+cargo test --workspace --locked
+```
+
+通常のビルドに追加の検証ツールは不要。[開発環境の構築と検証手順](docs/development.md)にLean 4、Miri、Kani、Aeneas の導入方法をまとめた。
+
+## 設計文書
 
 | 文書 | 内容 |
 | --- | --- |

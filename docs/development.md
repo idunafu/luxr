@@ -60,3 +60,16 @@ cargo kani -p luxr-gc --output-format terse
 ```
 
 [`next_generation` の検査](../crates/luxr-gc/src/lib.rs)に加え、[表の検査](../crates/luxr-gc/src/table/proofs.rs)でヒープ ID の枯渇、解放と再発行、別の型で再利用したスロットの移動、誤ったハンドルでの更新を調べる。5 件すべての成功を確認する。Kani はアトミック操作を逐次実行として扱う。未対応の処理に到達した経路やループ展開の不足は検査失敗になる。
+
+### Aeneas で Rust から変換した関数と仕様を照合する
+
+[setup.sh](../verification/aeneas/setup.sh) は Bash、curl、Git、tar、sha256sum、rustup、elan を使う。[Aeneas の Linux 版](https://github.com/AeneasVerif/aeneas/releases/tag/nightly-2026.12.12-b89ab1e) を SHA-256 で照合して展開し、同梱の Charon が指定する nightly-2026-11-25 と Lean 側の依存を導入する。初回はダウンロードと展開に数 GiB の空きが必要になる。
+
+```sh
+verification/aeneas/setup.sh
+verification/aeneas/check.sh
+```
+
+セットアップでは Aeneas が読み込む Mathlib モジュールを抽出し、キャッシュ取得後に同じモジュールを `lake build` に渡す。キャッシュにない生成物はソースから補う。Aeneas 本体と Mathlib は `target/tools/aeneas/` に置くため、`cargo clean` で削除した場合は再度セットアップする。
+
+以降は [check.sh](../verification/aeneas/check.sh) だけで翻訳と型検査をやり直せる。Rust から生成した `target/aeneas/LuxrGc.lean` と手書きのモデルを読み込み、[世代更新](../verification/aeneas/Refinement/Generation.lean)と[スロットの照合・解放](../verification/aeneas/Refinement/Slot.lean)の対応を検査する。`Refinement` 配下の対応証明の監査では、モデル側の 2 公理に加えて `Classical.choice` を許可する。
