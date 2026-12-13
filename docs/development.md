@@ -73,3 +73,7 @@ verification/aeneas/check.sh
 セットアップでは Aeneas が読み込む Mathlib モジュールを抽出し、キャッシュ取得後に同じモジュールを `lake build` に渡す。キャッシュにない生成物はソースから補う。Aeneas 本体と Mathlib は `target/tools/aeneas/` に置くため、`cargo clean` で削除した場合は再度セットアップする。
 
 以降は [check.sh](../verification/aeneas/check.sh) だけで翻訳と型検査をやり直せる。Rust から生成した `target/aeneas/LuxrGc.lean` と手書きのモデルを読み込み、[世代更新](../verification/aeneas/Refinement/Generation.lean)と[スロットの照合・解放](../verification/aeneas/Refinement/Slot.lean)の対応を検査する。`Refinement` 配下の対応証明の監査では、モデル側の 2 公理に加えて `Classical.choice` を許可する。
+
+## CI と検証範囲
+
+`ci.yml` は Rust、Lean、Miri、Kani、Aeneas を独立に検査する。Lean と Aeneas の各ジョブは許可外の公理に依存すると失敗する。ツールのバージョンを更新するときは、CI とこの文書の手順を揃える。現在の証明と残る前提は[形式検証計画](verification.md)に記録する。
