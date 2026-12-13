@@ -190,7 +190,30 @@ impl<'s, C: Collector> Scope<'s, C> {
     /// });
     /// ```
     pub fn get<T: Trace>(&self, root: Root<'_, T>) -> Result<&T, HandleError> {
-        self.heap.store.get(root.handle())
+        self.read(root.handle())
+    }
+
+    /// ルートに登録せずに現在の本体を短く借りる。割り当てや GC を跨げない。
+    ///
+    /// ```compile_fail,E0502
+    /// use luxr_gc::{GcRef, GlobalHeap, Moving, Trace};
+    /// struct Leaf(u32);
+    /// impl Trace for Leaf { fn trace(&self, _: &mut dyn FnMut(GcRef)) {} }
+    /// let mut heap = GlobalHeap::new(Moving).unwrap();
+    /// heap.mutator().scope(|s| {
+    ///     let h = s.alloc(Leaf(42)).unwrap().handle();
+    ///     let body = s.read::<Leaf>(h).unwrap();
+    ///     s.collect().unwrap();
+    ///     assert_eq!(body.0, 42);
+    /// });
+    /// ```
+    pub fn read<T: Trace>(&self, h: GcRef) -> Result<&T, HandleError> {
+        self.heap.store.get(h)
+    }
+
+    /// ハンドルのヒープと世代を検査する。生存期間は延長しない。
+    pub fn validate(&self, h: GcRef) -> Result<(), HandleError> {
+        self.heap.store.validate(h)
     }
 
     /// 初期化に使う子も回収対象から保護し、公開とルート登録を一緒に行う。
@@ -211,7 +234,11 @@ impl<'s, C: Collector> Scope<'s, C> {
 
     /// 全参照の検査とバリアが成功した後、再入も GC も挟まず本体を交換する。
     pub fn replace<T: Trace>(&mut self, root: Root<'_, T>, value: T) -> Result<T, HandleError> {
-        let old = edges(&self.heap.store, self.get(root)?)?;
+        let current = self.get(root)?;
+        if current.is_immutable() {
+            return Err(HandleError::Immutable);
+        }
+        let old = edges(&self.heap.store, current)?;
         let new = edges(&self.heap.store, &value)?;
         self.heap
             .collector

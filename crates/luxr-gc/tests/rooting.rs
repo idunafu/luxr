@@ -3,6 +3,21 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 struct Leaf(usize);
 
+#[test]
+fn reading_an_edge_does_not_make_it_a_root() {
+    let mut heap = GlobalHeap::new(luxr_gc::MarkSweep::manual()).unwrap();
+    let mut m = heap.mutator();
+    let child = m.scope(|s| s.alloc(Leaf(42)).unwrap().handle());
+    m.scope(|s| {
+        assert_eq!(s.read::<Leaf>(child).unwrap().0, 42);
+        assert_eq!(s.validate(child), Ok(()));
+        assert_eq!(s.read::<Node>(child).err(), Some(HandleError::WrongType));
+        s.collect().unwrap();
+        assert_eq!(s.validate(child), Err(HandleError::Stale));
+        assert_eq!(s.read::<Leaf>(child).err(), Some(HandleError::Stale));
+    });
+}
+
 impl Trace for Leaf {
     fn trace(&self, _: &mut dyn FnMut(GcRef)) {}
 }

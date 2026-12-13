@@ -11,6 +11,12 @@ use std::any::Any;
 pub trait Trace: 'static {
     fn trace(&self, visit: &mut dyn FnMut(GcRef));
 
+    /// 内容をキー索引などから共有する型は、公開後の本体の置換を禁止できる。
+    /// 所有権と内容を保ったままの GC による移動は制限しない。
+    fn is_immutable(&self) -> bool {
+        false
+    }
+
     /// 本体の外で所有するバッファの予約容量（バイト数）。
     fn external_bytes(&self) -> usize {
         0
