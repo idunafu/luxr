@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/luxr-gc"]
+members = ["crates/luxr-gc", "crates/luxr-runtime"]
 resolver = "3"
 
 [workspace.package]
