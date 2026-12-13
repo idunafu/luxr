@@ -75,9 +75,15 @@ P' = relocate(P)
 α(P') = α(P)
 ```
 
-移動後も物理ヒープの整合性が保たれ、すべての有効なハンドルで同じ `ObjectId`、型、データ、参照先が得られることを示す（`move_preserves_identity`）。例えば二つのフィールドが同じ子を指していた場合、両方とも同じ子を指し続ける。循環、自己参照、重複した参照も保存する。
+[移動の定理](../verification/lean/Luxr/Proof/Moving.lean)では、整合する物理ヒープを出発点に、1 回の移動（`move_preserves_identity`）と失敗を含む任意の有限列（`relocate_preserves_identity`）について、操作後の整合性と論理ヒープの一致を証明した。すべての有効なハンドルで同じ `ObjectId`、型、データ、参照列が得られる。循環、自己参照、重複した参照も保存する。`move_changes_location` は、解決できる本体を空きセルに移すと位置が変わり、元のセルが空くことを示す。
 
 この等式は何も移動しない処理でも成立する。[Stress Moving GC](gc.md) では移動対象の格納位置が実際に変わったことを別に検査する。
+
+`Heap.relocate_table` は移動列の表への効果を Phase 1 の操作列で表せることを示す。`Heap.no_resurrection` により、解放後の任意の表操作の途中に本体の移動列を挟んでも、古いハンドルは無効なままになる。
+
+Phase 4 の[物理ヒープ](../verification/lean/Luxr/Model/Heap.lean)は Phase 1 の表と、型番号と位置から逆引きと本体を得る写像を組み合わせる。`WellFormed` は両方向の対応を表す。[移動処理](../verification/lean/Luxr/Algorithm/Moving.lean)は移動先が空いていて表の照合が成功したときだけ、対象の表エントリと 2 セルを更新する。
+
+[Rust の試験](../crates/luxr-gc/tests/moving.rs)で複数ページにまたがる移動先の非重複、アドレスの変化、循環や共有を検査する。[差分テスト](../crates/luxr-gc/tests/lean.rs)では Rust が選んだ移動先を Lean に与え、古いセルが空いたこと、新しい位置、同じ識別子・データ・参照列が得られることを照合する。Rust の空きリストからの移動先選択やメモリ上の所有権移転は Lean の証明範囲外である。
 
 ### 3. Mark-and-Sweep の正しさ
 

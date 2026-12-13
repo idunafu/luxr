@@ -1,4 +1,4 @@
-use luxr_gc::{GcRef, HandleError, HandleTable, Location};
+use luxr_gc::{GcRef, GlobalHeap, HandleError, HandleTable, Location, Moving, ObjectStore, Trace};
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -80,6 +80,10 @@ def movedAgain := reused.1.relocate second 1 50
         foreign = handle(foreign),
     );
 
+    check_lean(&checks)
+}
+
+fn check_lean(checks: &str) -> io::Result<()> {
     let mut lean = Command::new("lake")
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../verification/lean"))
         .args(["env", "lean", "--stdin"])
@@ -96,4 +100,116 @@ def movedAgain := reused.1.relocate second 1 50
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(())
+}
+
+// 型番号はこのテストの新規登録順。id は値が同じ本体の取り違えも検出する。
+struct Node<const KIND: u16> {
+    id: u32,
+    data: Vec<u8>,
+    refs: Vec<GcRef>,
+}
+
+impl<const KIND: u16> Trace for Node<KIND> {
+    fn trace(&self, visit: &mut dyn FnMut(GcRef)) {
+        self.refs.iter().copied().for_each(visit);
+    }
+}
+
+fn handles(refs: &[GcRef]) -> String {
+    let terms = refs.iter().copied().map(handle).collect::<Vec<_>>();
+    format!("[{}]", terms.join(", "))
+}
+
+fn snapshot<const KIND: u16>(store: &ObjectStore, h: GcRef) -> (u32, String) {
+    let loc = store.location::<Node<KIND>>(h).unwrap().get();
+    let n = store.get::<Node<KIND>>(h).unwrap();
+    (
+        loc,
+        format!("⟨{}, {KIND}, {:?}, {}⟩", n.id, n.data, handles(&n.refs)),
+    )
+}
+
+#[test]
+#[ignore = "verification/lean で lake build を実行してから検査する"]
+fn moving_preserves_the_same_graph_in_rust_and_lean() -> io::Result<()> {
+    let mut heap = GlobalHeap::new(Moving).unwrap();
+    let (a, b, c) = heap.mutator().scope(|s| {
+        let a = s
+            .alloc(Node::<0> {
+                id: 1,
+                data: vec![42],
+                refs: vec![],
+            })
+            .unwrap();
+        let b = s
+            .alloc(Node::<0> {
+                id: 2,
+                data: vec![42],
+                refs: vec![a.handle()],
+            })
+            .unwrap();
+        let c = s
+            .alloc(Node::<1> {
+                id: 3,
+                data: vec![0, 255],
+                refs: vec![b.handle()],
+            })
+            .unwrap();
+        s.replace(
+            a,
+            Node::<0> {
+                id: 1,
+                data: vec![42],
+                refs: vec![a.handle(), b.handle(), b.handle(), c.handle()],
+            },
+        )
+        .unwrap();
+        (a.handle(), b.handle(), c.handle())
+    });
+    let (pa, va) = snapshot::<0>(heap.store(), a);
+    let (pb, vb) = snapshot::<0>(heap.store(), b);
+    let (pc, vc) = snapshot::<1>(heap.store(), c);
+    heap.mutator().scope(|s| s.collect().unwrap());
+    assert_eq!(heap.len(), 3);
+    assert!(heap.store().is_consistent());
+    let (qa, wa) = snapshot::<0>(heap.store(), a);
+    let (qb, wb) = snapshot::<0>(heap.store(), b);
+    let (qc, wc) = snapshot::<1>(heap.store(), c);
+    assert!(pa != qa && pb != qb && pc != qc);
+    check_lean(&format!(
+        r#"import Luxr.Algorithm.Moving
+open Luxr
+def ha : Handle := {a}
+def hb : Handle := {b}
+def hc : Handle := {c}
+def ta := (Table.empty {heap}).allocate ha.index {pa} 0
+def tb := ta.1.allocate hb.index {pb} 0
+def tc := tb.1.allocate hc.index {pc} 1
+#guard ta.2 = some ha
+#guard tb.2 = some hb
+#guard tc.2 = some hc
+def initial : Heap := ⟨tc.1, fun pos =>
+  if pos = ({pa}, 0) then some (ha, {va})
+  else if pos = ({pb}, 0) then some (hb, {vb})
+  else if pos = ({pc}, 1) then some (hc, {vc})
+  else none⟩
+#guard initial.alpha ha = some {va}
+#guard initial.alpha hb = some {vb}
+#guard initial.alpha hc = some {vc}
+def moved := initial.relocate [⟨ha, 0, {qa}⟩, ⟨hb, 0, {qb}⟩, ⟨hc, 1, {qc}⟩]
+#guard moved.table.resolve ha 0 = some {qa}
+#guard moved.table.resolve hb 0 = some {qb}
+#guard moved.table.resolve hc 1 = some {qc}
+#guard moved.alpha ha = some {wa}
+#guard moved.alpha hb = some {wb}
+#guard moved.alpha hc = some {wc}
+#guard moved.cells ({pa}, 0) = none
+#guard moved.cells ({pb}, 0) = none
+#guard moved.cells ({pc}, 1) = none
+"#,
+        a = handle(a),
+        b = handle(b),
+        c = handle(c),
+        heap = heap.heap_id().get()
+    ))
 }
