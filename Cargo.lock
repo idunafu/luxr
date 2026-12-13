@@ -11,6 +11,10 @@ name = "luxr-gc"
 version = "0.1.0"
 
 [[package]]
+name = "luxr-host"
+version = "0.1.0"
+
+[[package]]
 name = "luxr-runtime"
 version = "0.1.0"
 dependencies = [
