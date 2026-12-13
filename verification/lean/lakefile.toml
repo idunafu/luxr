@@ -1,0 +1,9 @@
+name = "luxr"
+defaultTargets = ["Luxr"]
+
+[leanOptions]
+autoImplicit = false
+warningAsError = true
+
+[[lean_lib]]
+name = "Luxr"

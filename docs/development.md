@@ -18,6 +18,27 @@ cargo test --workspace --locked
 
 ## 追加の検証
 
+### Lean 4 で仕様を検査する
+
+[elan](https://github.com/leanprover/elan) の `lake` を使う。[lean-toolchain](../verification/lean/lean-toolchain) で Lean 4.36.0 を指定している。このモデルは Mathlib に依存しない。
+
+```sh
+(cd verification/lean && lake build --wfail)
+cargo test --locked -p luxr-gc --test lean -- --ignored
+```
+
+2 行目の[差分テスト](../crates/luxr-gc/tests/lean.rs)は、Rust で得たハンドルと操作結果を使い、Lean の表モデルで同じ操作を評価して照合する。通常の `cargo test` と Miri ではこの 1 件をスキップする。
+
+[Luxr.lean](../verification/lean/Luxr.lean) から読み込まれる `Luxr` 配下のモジュールはビルド時に[公理監査](../verification/lean/Luxr/Audit.lean)を受ける。新しい証明ファイルを追加したら import を確認する。モデル側で許可するのは `propext` と `Quot.sound` のみ。監査に失敗したときは、エラーに表示された定理の依存を個別に調べられる。
+
+```sh
+(cd verification/lean && lake env lean --stdin <<'LEAN'
+import Luxr
+#print axioms Luxr.Table.no_resurrection
+LEAN
+)
+```
+
 ### Miri で Rust のテストを実行する
 
 [Miri](https://github.com/rust-lang/miri) には日付を指定した nightly を使う。初回は検証用の標準ライブラリも準備する。
