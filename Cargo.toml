@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/luxr-ast",
     "crates/luxr-bytecode",
     "crates/luxr-gc",
     "crates/luxr-host",
