@@ -2,7 +2,7 @@
 
 Rust で実装する Lua 5.5 インタプリタ。Rust への組み込みと CLI での利用を目指し、同じプログラムと VM を使って Mark-and-Sweep と LXR の挙動を比較する。
 
-現在は [GC 単体の試作](docs/gc.md)段階。世代付きハンドル、型別アリーナ、一時・永続ルート、全本体の移動、[Mark-and-Sweep](crates/luxr-gc/src/mark_sweep.rs) を実装した。[Lean 4 のモデル](docs/verification.md)でハンドルの失効、移動時のグラフ保存、到達可能性と回収の正しさを検証する。Lua を実行する VM と CLI、LXR は未実装。
+現在は [GC 単体の試作](docs/gc.md)を Phase 6 まで実装した。`GlobalHeap` に [`MarkSweep`](crates/luxr-gc/src/mark_sweep.rs) または [`StressMoving`](crates/luxr-gc/src/moving.rs) を指定し、同じルート・更新 API で通常回収と割り当てごとの強制移動を試せる。[Lean 4 のモデル](docs/verification.md)でハンドルの失効、参照グラフの保存、到達可能性と回収の正しさを証明し、Rust 実装と照合している。Lua を実行する VM と CLI、LXR は未実装。
 
 ## 開発を始める
 
