@@ -2,10 +2,13 @@
 
 #![forbid(unsafe_code)]
 
+mod arena;
 mod slot;
+mod storage;
 mod table;
 
 pub use slot::{Generation, Location, SlotIndex};
+pub use storage::{ObjectStore, Trace};
 pub use table::{GcRef, HandleError, HandleTable, HeapId};
 
 /// スロット解放時に、次の割り当てで使う世代を返す。

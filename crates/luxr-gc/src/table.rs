@@ -81,7 +81,7 @@ impl fmt::Display for HandleError {
             Self::HeapIdsExhausted => "no heap IDs left",
             Self::SlotsExhausted => "no slot indices left",
             Self::KindsExhausted => "no object kind IDs left",
-            Self::AllocationFailed => "cannot grow the handle table",
+            Self::AllocationFailed => "cannot reserve GC storage",
         })
     }
 }
@@ -135,6 +135,38 @@ impl HandleTable {
 
     pub fn is_empty(&self) -> bool {
         self.occupied == 0
+    }
+
+    pub(crate) fn reserved_bytes(&self) -> usize {
+        self.slots.capacity() * size_of::<Slot>() + self.kinds.capacity() * size_of::<TypeId>()
+    }
+
+    pub(crate) fn matches_kind<T: 'static>(&self, kind: usize) -> bool {
+        self.kinds.get(kind) == Some(&TypeId::of::<T>())
+    }
+
+    pub(crate) fn is_consistent(&self, kinds: usize) -> bool {
+        if self.kinds.len() != kinds {
+            return false;
+        }
+        let mut occupied = 0;
+        let mut free = 0usize;
+        for entry in &self.slots {
+            match *entry {
+                Slot::Occupied { kind, .. } if usize::from(kind) < kinds => occupied += 1,
+                Slot::Occupied { .. } => return false,
+                Slot::Vacant { .. } => free += 1,
+                Slot::Retired => (),
+            }
+        }
+        let mut head = self.free_head;
+        for _ in 0..free {
+            let Some(Slot::Vacant { next, .. }) = self.slots.get(head.get() as usize) else {
+                return false;
+            };
+            head = *next;
+        }
+        head == SlotIndex::END && occupied == self.len()
     }
 
     /// 型と位置を登録する。失敗しても登録、空きリスト、両表の予約容量は変化しない。
@@ -210,7 +242,7 @@ impl HandleTable {
         Ok(old)
     }
 
-    fn checked<T: 'static>(&self, handle: GcRef) -> Result<(Location, u16), HandleError> {
+    pub(crate) fn lookup(&self, handle: GcRef) -> Result<(Location, u16), HandleError> {
         if handle.heap != self.heap {
             return Err(HandleError::WrongHeap);
         }
@@ -218,7 +250,14 @@ impl HandleTable {
             .slots
             .get(handle.index.get() as usize)
             .ok_or(HandleError::OutOfBounds)?;
-        let (location, kind) = slot::lookup(*entry, handle.generation).ok_or(HandleError::Stale)?;
+        slot::lookup(*entry, handle.generation).ok_or(HandleError::Stale)
+    }
+
+    pub(crate) fn checked<T: 'static>(
+        &self,
+        handle: GcRef,
+    ) -> Result<(Location, u16), HandleError> {
+        let (location, kind) = self.lookup(handle)?;
         if self.kinds[usize::from(kind)] != TypeId::of::<T>() {
             return Err(HandleError::WrongType);
         }
