@@ -1,0 +1,15 @@
+[package]
+name = "luxr-vm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+luxr-bytecode = { path = "../luxr-bytecode" }
+luxr-gc = { path = "../luxr-gc" }
+luxr-host = { path = "../luxr-host" }
+luxr-runtime = { path = "../luxr-runtime" }
