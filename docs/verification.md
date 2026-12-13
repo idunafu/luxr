@@ -99,7 +99,17 @@ M = Reachable(α(P), R)
 α(sweep(P, M)) = restrict(α(P), M)
 ```
 
-`restrict(H, M)` は `H` のうち `M` に含まれるハンドルとその内容だけを残す操作。スイープが有限のスロットを走査して終了し、生存対象の内容を保つことを示す。到達不能な循環を含む残りの本体はすべて解放され、対応するハンドルが無効になることも示す。
+`restrict(H, M)` は `H` のうち `M` に含まれるハンドルとその内容だけを残す操作。
+
+Phase 5 では [`Reachable`](../verification/lean/Luxr/Model/Reachability.lean) を、ルートに属するか、そこから強参照を有限回辿れるという帰納的な関係で定義する。以下の定理は全ルートと強参照が有効で、列 `all` が使用中の全ハンドルを網羅することを前提に組み合わせる。重複や循環は許す。
+
+| 証明 | 内容 |
+| --- | --- |
+| [マーク](../verification/lean/Luxr/Proof/Mark.lean) | `mark_nodup` は走査待ちと走査済みの列を連結しても重複がないことを示す。`mark_terminates` は `all.length` 回以内に走査待ちが空になることを示す。`mem_mark_iff` でマークと到達可能性が一致する |
+| [スイープ](../verification/lean/Luxr/Proof/Sweep.lean) | 有限列を畳み込み、未マークの各ハンドルに対して表の解放とセルの削除を行う。`sweep_alpha` で論理ヒープがマーク集合への制限と等しくなり、`sweep_frees` と `sweep_invalidates` で物理セルと表の両方から対象が消える |
+| [完全回収](../verification/lean/Luxr/Proof/Collection.lean) | `markSweep_exact` は回収後に同じ本体を取得できる必要十分条件を示す。`markSweep_valid` は表とセルの対応および残るルートと参照先の有効性、`markSweep_frees` は到達不能な本体の解放と任意の後続操作に対する旧ハンドルの失効維持を示す |
+
+[Rust の実装](../crates/luxr-gc/src/mark_sweep.rs)はマーク表をスロット添字で引き、すでにマークした添字でも世代とヒープを照合する。[統合試験](../crates/luxr-gc/tests/mark_sweep.rs)は深い参照鎖、孤立した循環、回収中の破棄、無効な辺による走査中止などを検査する。Lean との比較では永続ルートを外して再度回収し、次の割り当ての世代も照合する。
 
 ### 4. 回収と移動の合成
 

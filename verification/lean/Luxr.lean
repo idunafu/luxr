@@ -1,4 +1,5 @@
 import Luxr.Audit
+import Luxr.Proof.Collection
 import Luxr.Proof.Moving
 import Luxr.Proof.Table
 

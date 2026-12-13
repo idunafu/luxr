@@ -213,3 +213,70 @@ def moved := initial.relocate [⟨ha, 0, {qa}⟩, ⟨hb, 0, {qb}⟩, ⟨hc, 1, {
         heap = heap.heap_id().get()
     ))
 }
+
+#[test]
+#[ignore = "verification/lean で lake build を実行してから検査する"]
+fn mark_and_sweep_match_lean_through_root_changes_and_reuse() -> io::Result<()> {
+    use luxr_gc::MarkSweep;
+    use std::fmt::Write as _;
+
+    let mut heap = GlobalHeap::new(MarkSweep::manual()).unwrap();
+    let node = |id, refs| Node::<0> {
+        id,
+        data: vec![],
+        refs,
+    };
+    let (live, saved) = heap.mutator().scope(|s| {
+        let nodes = [0, 1, 2, 3].map(|i| s.alloc(node(i, vec![])).unwrap());
+        let [a, b, c, d] = nodes.map(|r| r.handle());
+        let refs = [vec![b, b], vec![a], vec![d, a], vec![c]];
+        for (i, children) in refs.into_iter().enumerate() {
+            s.replace(nodes[i], node(i as u32, children)).unwrap();
+        }
+        ([a, b, c, d], s.persist(nodes[0]).unwrap())
+    });
+    let mut checks = format!(
+        "import Luxr.Algorithm.Collection\nopen Luxr\ndef t0 := Table.empty {}\n",
+        heap.heap_id().get()
+    );
+    let mut cells = String::new();
+    for (i, &h) in live.iter().enumerate() {
+        let (loc, value) = snapshot::<0>(heap.store(), h);
+        writeln!(checks, "def h{i} : Handle := {}\ndef a{i} := t{i}.allocate h{i}.index {loc} 0\n#guard a{i}.2 = some h{i}\ndef t{} := a{i}.1", handle(h), i+1).unwrap();
+        write!(cells, "if pos = ({loc}, 0) then some (h{i}, {value}) else ").unwrap();
+    }
+    writeln!(checks, "def initial : Heap := ⟨t4, fun pos => {cells}none⟩\ndef first := initial.markSweep {} [{}]", handles(&live), handle(saved.handle())).unwrap();
+    heap.mutator().scope(|s| s.collect().unwrap());
+    assert_eq!(heap.len(), 2);
+    for (i, &h) in live.iter().enumerate() {
+        if heap.store().validate(h).is_ok() {
+            let (loc, body) = snapshot::<0>(heap.store(), h);
+            writeln!(checks, "#guard first.alpha h{i} = some {body}\n#guard first.table.resolve h{i} 0 = some {loc}").unwrap();
+        } else {
+            writeln!(
+                checks,
+                "#guard first.table.lookup h{i} = none\n#guard first.alpha h{i} = none"
+            )
+            .unwrap();
+        }
+    }
+    let remaining = heap.store().handles().collect::<Vec<_>>();
+    drop(saved);
+    heap.mutator().scope(|s| s.collect().unwrap());
+    assert!(heap.is_empty());
+    writeln!(
+        checks,
+        "def second := first.markSweep {} []",
+        handles(&remaining)
+    )
+    .unwrap();
+    for i in 0..live.len() {
+        writeln!(checks, "#guard second.table.lookup h{i} = none").unwrap();
+    }
+    let h = heap
+        .mutator()
+        .scope(|s| s.alloc(node(4, vec![])).unwrap().handle());
+    let loc = heap.store().location::<Node<0>>(h).unwrap().get();
+    writeln!(checks, "def reused : Handle := {}\n#guard (second.table.allocate reused.index {loc} 0).2 = some reused",handle(h)).unwrap();
+    check_lean(&checks)
+}
