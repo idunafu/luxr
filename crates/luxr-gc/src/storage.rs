@@ -128,6 +128,18 @@ impl ObjectStore {
         self.handles.resolve::<T>(h)
     }
 
+    /// 強参照を辿る際、型を知らなくてもヒープと世代を検査できる。
+    pub fn validate(&self, h: GcRef) -> Result<(), HandleError> {
+        self.handles.lookup(h).map(|_| ())
+    }
+
+    // バリア通知が成功した直後にだけ呼ぶ。
+    pub(crate) fn replace<T: Trace>(&mut self, h: GcRef, value: T) -> Result<T, HandleError> {
+        let (loc, kind) = self.handles.checked::<T>(h)?;
+        let arena = Self::checked_arena::<T>(&mut self.arenas, kind, loc, h)?;
+        Ok(arena.replace(loc, value))
+    }
+
     pub fn get<T: Trace>(&self, h: GcRef) -> Result<&T, HandleError> {
         let (loc, kind) = self.handles.checked::<T>(h)?;
         let arena = (self.arenas[usize::from(kind)].as_ref() as &dyn Any)

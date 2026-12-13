@@ -105,6 +105,13 @@ impl<T> Arena<T> {
         }
     }
 
+    pub(crate) fn replace(&mut self, loc: Location, value: T) -> T {
+        let Cell::Occupied(_, body) = self.cell_mut(loc) else {
+            unreachable!("validated occupied cell")
+        };
+        mem::replace(body, value)
+    }
+
     fn pop_free(&mut self) -> Location {
         let loc = self
             .next_free()

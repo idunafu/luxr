@@ -3,10 +3,14 @@
 #![forbid(unsafe_code)]
 
 mod arena;
+mod heap;
+mod roots;
 mod slot;
 mod storage;
 mod table;
 
+pub use heap::{Collector, GlobalHeap, Mutator, NoGc, Scope};
+pub use roots::{Persistent, Root};
 pub use slot::{Generation, Location, SlotIndex};
 pub use storage::{ObjectStore, Trace};
 pub use table::{GcRef, HandleError, HandleTable, HeapId};
