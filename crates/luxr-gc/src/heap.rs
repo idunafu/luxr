@@ -233,17 +233,24 @@ impl<'s, C: Collector> Scope<'s, C> {
     }
 
     /// 全参照の検査とバリアが成功した後、再入も GC も挟まず本体を交換する。
-    pub fn replace<T: Trace>(&mut self, root: Root<'_, T>, value: T) -> Result<T, HandleError> {
+    pub fn replace<T: Trace>(&mut self, root: Root<'_, T>, mut value: T) -> Result<T, HandleError> {
+        self.swap(root, &mut value)?;
+        Ok(value)
+    }
+
+    /// バリア失敗時にも呼び出し側に本体の所有権を残す。成功時は以前の本体を返す。
+    /// スコープ外の本体から辿る参照は次の割り当てまでに別途保護する。
+    pub fn swap<T: Trace>(&mut self, root: Root<'_, T>, value: &mut T) -> Result<(), HandleError> {
         let current = self.get(root)?;
         if current.is_immutable() {
             return Err(HandleError::Immutable);
         }
         let old = edges(&self.heap.store, current)?;
-        let new = edges(&self.heap.store, &value)?;
+        let new = edges(&self.heap.store, value)?;
         self.heap
             .collector
             .write_barrier(root.handle(), &old, &new)?;
-        self.heap.store.replace(root.handle(), value)
+        self.heap.store.swap(root.handle(), value)
     }
 
     pub fn collect(&mut self) -> Result<(), HandleError> {

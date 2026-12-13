@@ -266,10 +266,12 @@ fn rejected_barrier_leaves_the_original_body_and_roots_intact() {
         let a = s.alloc(Leaf(1)).unwrap().handle();
         let b = s.scope(|nested| nested.alloc(Leaf(2)).unwrap().handle());
         let owner = s.alloc(Node(vec![a])).unwrap();
+        let mut replacement = Node(vec![b]);
         assert_eq!(
-            s.replace(owner, Node(vec![b])),
+            s.swap(owner, &mut replacement),
             Err(HandleError::AllocationFailed)
         );
+        assert_eq!(replacement.0, [b]);
         assert_eq!(s.get(owner).unwrap().0, [a]);
         s.collect().unwrap();
         (owner.handle(), a, b)

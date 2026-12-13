@@ -210,10 +210,11 @@ impl ObjectStore {
     }
 
     // バリア通知が成功した直後にだけ呼ぶ。
-    pub(crate) fn replace<T: Trace>(&mut self, h: GcRef, value: T) -> Result<T, HandleError> {
+    pub(crate) fn swap<T: Trace>(&mut self, h: GcRef, value: &mut T) -> Result<(), HandleError> {
         let (loc, kind) = self.handles.checked::<T>(h)?;
         let arena = Self::checked_arena::<T>(&mut self.arenas, kind, loc, h)?;
-        Ok(arena.replace(loc, value))
+        arena.swap(loc, value);
+        Ok(())
     }
 
     pub fn get<T: Trace>(&self, h: GcRef) -> Result<&T, HandleError> {
