@@ -198,117 +198,12 @@ pub fn format_float(value: f64) -> String {
     fixed
 }
 
-/// 数値 for や tonumber 用の変換。前後の空白を除く全バイトが数値であることを要求する。
+/// 数値 for や tonumber 用。リテラルと同じルールで整数と浮動小数点数を区別する。
 pub fn parse_number(bytes: &[u8]) -> Option<Value> {
-    let text = std::str::from_utf8(bytes)
-        .ok()?
-        .trim_matches(|c| matches!(c, ' ' | '\t'..='\r'));
-    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if let Some(hex) = unsigned
-        .strip_prefix("0x")
-        .or_else(|| unsigned.strip_prefix("0X"))
-    {
-        let value = parse_hex(hex)?;
-        return if text.starts_with('-') {
-            numeric_neg(value).ok()
-        } else {
-            Some(value)
-        };
+    match luxr_numeral::parse(bytes)? {
+        luxr_numeral::Number::Integer(i) => Some(Integer(i)),
+        luxr_numeral::Number::Float(n) => Some(Float(n)),
     }
-    // Rust の浮動小数点パーサが受け付ける inf や NaN は Lua の数値ではない。
-    if !matches!(unsigned.as_bytes().first(), Some(b'0'..=b'9' | b'.')) {
-        return None;
-    }
-    if let Ok(integer) = text.parse() {
-        return Some(Integer(integer));
-    }
-    text.parse().ok().map(Float)
-}
-
-fn parse_hex(text: &str) -> Option<Value> {
-    if text.is_empty() {
-        return None;
-    }
-    if !text.contains(['.', 'p', 'P']) {
-        // 十六進整数では 64 ビットを超えた桁を捨てる。
-        let mut value = 0i64;
-        for digit in text.chars() {
-            value = (value << 4) | i64::from(digit.to_digit(16)?);
-        }
-        return Some(Integer(value));
-    }
-
-    let (digits, mut exponent) = if let Some((digits, power)) = text.split_once(['p', 'P']) {
-        let magnitude = power.strip_prefix(['+', '-']).unwrap_or(power);
-        if magnitude.is_empty() {
-            return None;
-        }
-        let mut exponent = 0i64;
-        for c in magnitude.chars() {
-            exponent = exponent
-                .saturating_mul(10)
-                .saturating_add(i64::from(c.to_digit(10)?));
-        }
-        (
-            digits,
-            if power.starts_with('-') {
-                -exponent
-            } else {
-                exponent
-            },
-        )
-    } else {
-        (text, 0)
-    };
-    if digits.is_empty() || digits == "." {
-        return None;
-    }
-    let mut fraction = false;
-    let mut significand = 0u64;
-    let mut sticky = false;
-    for digit in digits.chars() {
-        if digit == '.' && !fraction {
-            fraction = true;
-            continue;
-        }
-        let nibble = u64::from(digit.to_digit(16)?);
-        if fraction {
-            exponent = exponent.saturating_sub(4);
-        }
-        // 仮数 53 ビットより数ビット余分に保持し、残りは非ゼロの有無だけを記録する。
-        if significand < 1 << 56 {
-            significand = (significand << 4) | nibble;
-        } else {
-            exponent = exponent.saturating_add(4);
-            sticky |= nibble != 0;
-        }
-    }
-    Some(Float(binary_float(significand, exponent, sticky)))
-}
-
-// significand × 2^exponent を、非正規化数も含めて一度だけ最近接偶数に丸める。
-fn binary_float(significand: u64, exponent: i64, sticky: bool) -> f64 {
-    let top = exponent.saturating_add(63 - i64::from(significand.leading_zeros()));
-    if significand == 0 || top < -1075 {
-        return 0.0;
-    }
-    if top > 1023 {
-        return f64::INFINITY;
-    }
-    let shift = top.max(-1022) - 52 - exponent;
-    let rounded = if shift > 0 {
-        let truncated = significand >> shift;
-        let halfway = 1 << (shift - 1);
-        let remainder = significand & ((1 << shift) - 1);
-        let round_up =
-            remainder > halfway || (remainder == halfway && (sticky || truncated & 1 == 1));
-        truncated + u64::from(round_up)
-    } else {
-        significand << -shift
-    };
-    // 仮数の先頭ビットと丸めの繰り上がりを指数に加算する。
-    let bias = (top.max(-1022) + 1022) as u64;
-    f64::from_bits((bias << 52) + rounded)
 }
 
 /// 数値 for の反復状態。初回の next で本体に渡す最初の制御値を返す。

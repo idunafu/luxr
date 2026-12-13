@@ -3,6 +3,7 @@ members = [
     "crates/luxr-bytecode",
     "crates/luxr-gc",
     "crates/luxr-host",
+    "crates/luxr-numeral",
     "crates/luxr-runtime",
     "crates/luxr-vm",
 ]

@@ -10,3 +10,4 @@ workspace = true
 
 [dependencies]
 luxr-gc = { path = "../luxr-gc" }
+luxr-numeral = { path = "../luxr-numeral" }
