@@ -14,7 +14,7 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
-各クレートで `unsafe` を禁止し、外部クレートに依存しない。[`luxr-bytecode`](../crates/luxr-bytecode/Cargo.toml) と [`luxr-gc`](../crates/luxr-gc/Cargo.toml) はそれぞれ単独でビルドできる。[`luxr-runtime`](../crates/luxr-runtime/Cargo.toml) は `luxr-gc` だけを使う。[`luxr-host`](../crates/luxr-host/src/lib.rs) は VM に依存せず、[`luxr-vm`](../crates/luxr-vm/src/lib.rs) がこの 4 クレートを組み合わせる。
+各クレートで `unsafe` を禁止し、外部クレートに依存しない。[`luxr-parser`](parser.md) と [`luxr-runtime`](../crates/luxr-runtime/Cargo.toml) は数値変換を共有する。`cargo tree --workspace --locked --depth 1` で各クレートの[直接依存](crates.md)を確認できる。
 
 強制移動の挙動を確認するには次の統合試験を実行する。[`stress`](../crates/luxr-gc/tests/stress.rs) は模擬 VM と外部バッファ、[`properties`](../crates/luxr-gc/tests/properties.rs) は固定シードで生成したグラフの操作列を扱う。どちらも通常のワークスペーステストに含まれる。
 
@@ -40,6 +40,20 @@ cargo test --locked -p luxr-runtime --test numbers -- --ignored
 
 ```sh
 cargo test --locked -p luxr-vm --test reference_ops -- --ignored
+```
+
+[パーサの比較](../crates/luxr-parser/tests/reference.rs)は `load` でソースの受理と拒否を調べる。参照実装で `local global` を試し、[予約語モードか互換モードか](parser.md)を自動判定する。名前解決を必要とするエラーは比較から外す。[文字列の比較](../crates/luxr-parser/tests/lexer.rs)では、受理されたリテラルを復号したバイト列も照合する。
+
+```sh
+cargo test --locked -p luxr-parser -- --ignored --nocapture
+```
+
+両モードを試すには [Lua 5.5.1 の公式アーカイブ](https://www.lua.org/ftp/) を展開し、ソースのルートを `lua_dir` に指定する。以下は `global` を予約語としてビルドする例。互換モードには `-DLUA_COMPAT_GLOBAL=1` を使う。設定ごとに新しく展開したディレクトリを使うと以前のオブジェクトが混ざらない。
+
+```sh
+lua_dir=/path/to/lua-5.5.1
+make -C "$lua_dir/src" generic MYCFLAGS=-DLUA_COMPAT_GLOBAL=0
+PATH="$lua_dir/src:$PATH" cargo test --locked -p luxr-parser -- --ignored --nocapture
 ```
 
 ### GitHub Actions のワークフローを検査する
@@ -91,6 +105,7 @@ LEAN
 rustup toolchain install nightly-2026-12-10 --profile minimal --component miri,rust-src
 cargo +nightly-2026-12-10 miri setup
 cargo +nightly-2026-12-10 miri test --locked -p luxr-gc
+cargo +nightly-2026-12-10 miri test --locked -p luxr-ast -p luxr-numeral -p luxr-parser
 cargo +nightly-2026-12-10 miri test --locked -p luxr-runtime -p luxr-host -p luxr-vm
 ```
 

@@ -21,10 +21,10 @@ GC はヒープ生成時に選び、そのヒープの寿命中は固定する�
 
 ```text
 luxr-cli → luxr
-            ├─ luxr-parser   → luxr-ast
+            ├─ luxr-parser   → luxr-ast, luxr-numeral
             ├─ luxr-compiler → luxr-ast, luxr-ir, luxr-bytecode
             ├─ luxr-vm       → luxr-bytecode, luxr-host, luxr-gc
-            │                → luxr-runtime → luxr-gc
+            │                → luxr-runtime → luxr-gc, luxr-numeral
             ├─ luxr-stdlib   → luxr-host
             └─ luxr-bytecode, luxr-host, luxr-gc
 ```
@@ -34,12 +34,13 @@ luxr-cli → luxr
 | クレート | 直接依存 | 所有する型と処理 |
 | --- | --- | --- |
 | `luxr-ast` | なし | 構文木、型付き ID、識別子、ソース位置 |
-| `luxr-parser` | `luxr-ast` | 字句解析、再帰下降法、Pratt 法、構文エラー |
+| `luxr-numeral` | なし | 十進・十六進の整数と浮動小数点数の変換 |
+| `luxr-parser` | `luxr-ast`、`luxr-numeral` | 字句解析、再帰下降法、Pratt 法、構文エラー |
 | `luxr-ir` | なし | 非 SSA の `FunctionIr`、基本ブロック、仮想レジスタ、副作用、IR 検証 |
 | `luxr-compiler` | `luxr-ast`、`luxr-ir`、`luxr-bytecode` | 名前解決、IR 生成、最適化、スロット割り当て、命令生成 |
 | `luxr-bytecode` | なし | `Proto`、定数、命令、検証器、`VerifiedChunk`、逆アセンブル |
 | `luxr-gc` | なし | `GcRef`、`Trace`、ルート、`GlobalHeap`、`Mutator`、`Collector`、アロケータ |
-| `luxr-runtime` | `luxr-gc` | `Value`、文字列、`Table`、キーの等価性、共有セル、GC 経由の更新 |
+| `luxr-runtime` | `luxr-gc`、`luxr-numeral` | `Value`、文字列、`Table`、キーの等価性、共有セル、GC 経由の更新 |
 | `luxr-host` | なし | `Context`、`Registry`、ネイティブ関数の呼び出しと復帰の規約 |
 | `luxr-vm` | `luxr-bytecode`、`luxr-host`、`luxr-runtime`、`luxr-gc` | 実行ループ、クロージャ、`Thread`、フレーム、継続、ルート走査 |
 | `luxr-stdlib` | `luxr-host` | ライブラリごとの登録関数とネイティブ関数 |
@@ -82,7 +83,7 @@ load       標準関数 → VM へ読み込み要求 → 注入済みのコン�
 
 1. **GC 単体**　最初の Rust クレートは `luxr-gc` だけ。型別アリーナ、通常回収、強制移動、テスト用の参照グラフを同じクレートで検証する。Kani の検証コードも対象クレートに置く。[Lean 4 のモデルと Aeneas の生成物](verification.md)は Cargo の依存グラフから分離し、通常のビルドに検証ツールを要求しない。
 2. **命令と実行系**　Phase 7 で `luxr-bytecode` の検証器と `luxr-runtime` の値、Phase 8 で `luxr-vm` と `luxr-host` を実装した。[手書きの命令列](../crates/luxr-vm/tests)を使い、パーサと独立に VM をテストできる。
-3. **ソースからの実行**　`luxr-ast`、`luxr-parser`、`luxr-ir`、`luxr-compiler` をつなぎ、`luxr` に既定の構成を用意する。`luxr-stdlib` と `luxr-cli` は外側から接続する。
+3. **ソースからの実行**　Phase 9 で [`luxr-ast` と `luxr-parser`](parser.md) を実装した。数値変換を `luxr-numeral` に切り出して実行時と共有する。今後 `luxr-ir`、`luxr-compiler` をつなぎ、`luxr` に既定の構成を用意する。`luxr-stdlib` と `luxr-cli` は外側から接続する。
 4. **本格実装**　同じ入出力を保ったまま、回収方針、IR パス、フレーム配置、命令の符号化を個別に切り替える。単独で使う必要が出るまでは、個々の最適化や GC ごとに追加クレートを作らない。
 
 ## 実装を選ぶ時点
@@ -103,7 +104,7 @@ load       標準関数 → VM へ読み込み要求 → 注入済みのコン�
 
 ## 依存関係の検証
 
-一時的な Cargo ワークスペースに上記 12 クレートの最小模型を作り、3 つの feature の全 8 構成でビルドと接続テストを行った。別の `Frontend`・`Engine`・`Collector` の選択、検証失敗時の実行拒否、標準関数からの再コンパイルを確認した。別ワークスペースのアプリから独自パーサと独自関数を接続し、標準パーサと標準ライブラリが依存から外れることも確認した。模型は整数 1 個を受け渡すもので、Lua の実行やメモリ安全性の検証は本体の課題として残る。
+一時的な Cargo ワークスペースに数値変換を分離する前の 12 クレートの最小模型を作り、3 つの feature の全 8 構成でビルドと接続テストを行った。別の `Frontend`・`Engine`・`Collector` の選択、検証失敗時の実行拒否、標準関数からの再コンパイルを確認した。別ワークスペースのアプリから独自パーサと独自関数を接続し、標準パーサと標準ライブラリが依存から外れることも確認した。模型は整数 1 個を受け渡すもので、Lua の実行やメモリ安全性の検証は本体の課題として残る。
 
 本体にクレートが揃った段階では、[`cargo metadata`](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html) の依存グラフで次を検査する。依存の混入は間接経路も対象とする。
 
