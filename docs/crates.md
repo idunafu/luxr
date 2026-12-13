@@ -81,7 +81,7 @@ load       標準関数 → VM へ読み込み要求 → 注入済みのコン�
 ## 初期実装からの分割手順
 
 1. **GC 単体**　最初の Rust クレートは `luxr-gc` だけ。型別アリーナ、通常回収、強制移動、テスト用の参照グラフを同じクレートで検証する。Kani の検証コードも対象クレートに置く。[Lean 4 のモデルと Aeneas の生成物](verification.md)は Cargo の依存グラフから分離し、通常のビルドに検証ツールを要求しない。
-2. **命令と実行系**　`luxr-bytecode` の検証器と `luxr-runtime` の値を用意し、`luxr-vm` を手書きの命令列で試す。ホスト関数に接続する時点で `luxr-host` を切り出す。パーサと VM は互いの完成を待たずにテストできる。
+2. **命令と実行系**　Phase 7 で `luxr-bytecode` の検証器と `luxr-runtime` の値、Phase 8 で `luxr-vm` と `luxr-host` を実装した。[手書きの命令列](../crates/luxr-vm/tests)を使い、パーサと独立に VM をテストできる。
 3. **ソースからの実行**　`luxr-ast`、`luxr-parser`、`luxr-ir`、`luxr-compiler` をつなぎ、`luxr` に既定の構成を用意する。`luxr-stdlib` と `luxr-cli` は外側から接続する。
 4. **本格実装**　同じ入出力を保ったまま、回収方針、IR パス、フレーム配置、命令の符号化を個別に切り替える。単独で使う必要が出るまでは、個々の最適化や GC ごとに追加クレートを作らない。
 

@@ -14,13 +14,16 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
-各クレートで `unsafe` を禁止し、外部クレートに依存しない。[`luxr-bytecode`](../crates/luxr-bytecode/Cargo.toml) と [`luxr-gc`](../crates/luxr-gc/Cargo.toml) はそれぞれ単独でビルドできる。[`luxr-runtime`](../crates/luxr-runtime/Cargo.toml) は `luxr-gc` だけを使う。
+各クレートで `unsafe` を禁止し、外部クレートに依存しない。[`luxr-bytecode`](../crates/luxr-bytecode/Cargo.toml) と [`luxr-gc`](../crates/luxr-gc/Cargo.toml) はそれぞれ単独でビルドできる。[`luxr-runtime`](../crates/luxr-runtime/Cargo.toml) は `luxr-gc` だけを使う。[`luxr-host`](../crates/luxr-host/src/lib.rs) は VM に依存せず、[`luxr-vm`](../crates/luxr-vm/src/lib.rs) がこの 4 クレートを組み合わせる。
 
 強制移動の挙動を確認するには次の統合試験を実行する。[`stress`](../crates/luxr-gc/tests/stress.rs) は模擬 VM と外部バッファ、[`properties`](../crates/luxr-gc/tests/properties.rs) は固定シードで生成したグラフの操作列を扱う。どちらも通常のワークスペーステストに含まれる。
 
 ```sh
 cargo test --locked -p luxr-gc --test stress --test properties
+cargo test --locked -p luxr-vm --test closing --test recovery
 ```
+
+VM の [`closing`](../crates/luxr-vm/tests/closing.rs) は中断中の GC とクローズの順序、[`recovery`](../crates/luxr-vm/tests/recovery.rs) は割り当て・バリアの失敗と保護呼び出しからの復帰を検査する。
 
 ## 追加の検証
 
@@ -31,6 +34,12 @@ PATH 上の `lua` が Lua 5.5 のとき、次のコマンドで[数値演算と�
 ```sh
 lua -v
 cargo test --locked -p luxr-runtime --test numbers -- --ignored
+```
+
+[VM の演算比較](../crates/luxr-vm/tests/reference_ops.rs) では参照実装を Lua 5.5.1 に固定し、文字列ライブラリの算術メタメソッドを無効化する。39 通りの値を使って単項演算 4 種類と二項演算・比較 19 種類を検査する。エラーの有無、成功時の型と値を照合し、NaN は NaN かどうかを比較する。
+
+```sh
+cargo test --locked -p luxr-vm --test reference_ops -- --ignored
 ```
 
 ### GitHub Actions のワークフローを検査する
@@ -82,6 +91,7 @@ LEAN
 rustup toolchain install nightly-2026-12-10 --profile minimal --component miri,rust-src
 cargo +nightly-2026-12-10 miri setup
 cargo +nightly-2026-12-10 miri test --locked -p luxr-gc
+cargo +nightly-2026-12-10 miri test --locked -p luxr-runtime -p luxr-host -p luxr-vm
 ```
 
 ### Kani でハンドル表と移動先の容量計算を検査する
