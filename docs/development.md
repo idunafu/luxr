@@ -18,6 +18,25 @@ cargo test --workspace --locked
 
 ## 追加の検証
 
+### GitHub Actions のワークフローを検査する
+
+x86_64 Linux で Bash、curl、tar、gzip、sha256sum を用意する。初回は [検査スクリプト](../scripts/lint-actions.sh)が公式リリースのアーカイブを `target/tools/workflow-lint/` に取得する。再実行時も SHA-256 を照合してから展開する。
+
+```sh
+scripts/lint-actions.sh
+```
+
+個別に実行する場合は引数に `actionlint` または `zizmor` を指定する。
+
+- [actionlint 1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12) で全ワークフローを検査する。`run` 内のシェルには [ShellCheck 0.12.0](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) を使う。検査スクリプト自身と `verification/aeneas/*.sh` も ShellCheck に直接渡す。
+- [zizmor 1.33.1](https://github.com/zizmorcore/zizmor/releases/tag/v1.33.1) は `pedantic` と `--strict-collection` を使う。ファイルを解析できない場合も検査に失敗する。トークン未指定時はオフラインで検査する。CI と同じオンライン検査も行うには、認証済みの GitHub CLI がある環境で次を実行する。
+
+```sh
+GH_TOKEN="$(gh auth token --hostname github.com)" scripts/lint-actions.sh zizmor
+```
+
+[lint.yml](../.github/workflows/lint.yml) では `actionlint + ShellCheck` と `zizmor` を独立して実行する。zizmor は [zizmor-action v0.9.2](https://github.com/zizmorcore/zizmor-action/releases/tag/v0.9.2) と自動発行の `GITHUB_TOKEN` を使い、指摘をアノテーションに表示してジョブを失敗させる。外部 Action はコミット SHA で固定する。zizmor 更新時は Action が対象バージョンに対応するかを確認し、ワークフローとローカルスクリプトの指定を揃える。
+
 ### Lean 4 で仕様を検査する
 
 [elan](https://github.com/leanprover/elan) の `lake` を使う。[lean-toolchain](../verification/lean/lean-toolchain) で Lean 4.36.0 を指定している。このモデルは Mathlib に依存しない。
@@ -75,5 +94,7 @@ verification/aeneas/check.sh
 以降は [check.sh](../verification/aeneas/check.sh) だけで翻訳と型検査をやり直せる。Rust から生成した `target/aeneas/LuxrGc.lean` と手書きのモデルを読み込み、[世代更新](../verification/aeneas/Refinement/Generation.lean)と[スロットの照合・解放](../verification/aeneas/Refinement/Slot.lean)の対応を検査する。`Refinement` 配下の対応証明の監査では、モデル側の 2 公理に加えて `Classical.choice` を許可する。
 
 ## CI と検証範囲
+
+[ci.yml](../.github/workflows/ci.yml) と [lint.yml](../.github/workflows/lint.yml) は push、pull request、手動実行で動く。同一のワークフロー・イベント・Git ref で新しい実行が始まると古い実行をキャンセルする。両ワークフローの権限は `contents: read` に限定する。
 
 `ci.yml` は Rust、Lean、Miri、Kani、Aeneas を独立に検査する。Lean と Aeneas の各ジョブは許可外の公理に依存すると失敗する。ツールのバージョンを更新するときは、CI とこの文書の手順を揃える。現在の証明と残る前提は[形式検証計画](verification.md)に記録する。

@@ -13,7 +13,7 @@ rustup toolchain install --no-self-update
 cargo test --workspace --locked
 ```
 
-通常のビルドに追加の検証ツールは不要。[開発環境の構築と検証手順](docs/development.md)にLean 4、Miri、Kani、Aeneas の導入方法をまとめた。
+通常のビルドに追加の検証ツールは不要。GitHub Actions の変更は `scripts/lint-actions.sh` で検査できる。[開発環境の構築と検証手順](docs/development.md)にワークフローの検査と Lean 4、Miri、Kani、Aeneas の導入方法をまとめた。
 
 ## 設計文書
 
