@@ -14,7 +14,7 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
-通常の Cargo ワークスペースは [`luxr-gc`](../crates/luxr-gc/Cargo.toml) だけで始める。現段階では `unsafe` を禁止し、外部クレートに依存しない。
+各クレートで `unsafe` を禁止し、外部クレートに依存しない。[`luxr-bytecode`](../crates/luxr-bytecode/Cargo.toml) と [`luxr-gc`](../crates/luxr-gc/Cargo.toml) はそれぞれ単独でビルドできる。[`luxr-runtime`](../crates/luxr-runtime/Cargo.toml) は `luxr-gc` だけを使う。
 
 強制移動の挙動を確認するには次の統合試験を実行する。[`stress`](../crates/luxr-gc/tests/stress.rs) は模擬 VM と外部バッファ、[`properties`](../crates/luxr-gc/tests/properties.rs) は固定シードで生成したグラフの操作列を扱う。どちらも通常のワークスペーステストに含まれる。
 
@@ -23,6 +23,15 @@ cargo test --locked -p luxr-gc --test stress --test properties
 ```
 
 ## 追加の検証
+
+### Lua 5.5 との比較
+
+PATH 上の `lua` が Lua 5.5 のとき、次のコマンドで[数値演算と浮動小数点数の文字列表現](../crates/luxr-runtime/tests/numbers.rs)を照合できる。通常のワークスペーステストに Lua のインストールは不要。
+
+```sh
+lua -v
+cargo test --locked -p luxr-runtime --test numbers -- --ignored
+```
 
 ### GitHub Actions のワークフローを検査する
 
